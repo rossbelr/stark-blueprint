@@ -18,6 +18,15 @@ body {
   cursor: none;
 }
 
+#scene {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  z-index: 1;
+}
+
 #overlay {
   position: fixed;
   inset: 0;

@@ -18,6 +18,10 @@ npm run dev      # open http://localhost:5173 in Chrome
 | `H` | Show / hide HUD |
 | `F` | Fullscreen |
 | `1` / `2` | Less / more smoothing |
+| `R` | Reset objects |
+| `T` | Toggle wrist rotation |
+
+**Gestures:** pinch (thumb + index) over an object to grab it · move your hand to move it · twist your wrist to rotate it · pinch with both hands to scale (and twist like a steering wheel).
 
 ## Stack
 Three.js · MediaPipe Hand Landmarker · One Euro filter · Vite

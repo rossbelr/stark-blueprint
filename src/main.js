@@ -1,8 +1,11 @@
-// Etapa 1: cámara + detección de manos + cursores suavizados + FPS.
+// Cámara + detección de manos + cursores suavizados + hologramas que se agarran.
 
 import { listCameras, savedCameraId, startCamera } from './camera.js';
 import { createHandTracker, parseResult, HAND_CONNECTIONS } from './hands.js';
 import { OneEuro2D } from './filters.js';
+import { HandGestures } from './gestures.js';
+import { HoloScene } from './scene.js';
+import { Interaction } from './interaction.js';
 
 // ---------- Elementos ----------
 const $ = (id) => document.getElementById(id);
@@ -20,6 +23,8 @@ const ui = {
   handsCount: $('hands-count'),
   handsLabels: $('hands-labels'),
   smoothing: $('smoothing'),
+  pinchInfo: $('pinch-info'),
+  rotation: $('rotation'),
   cameraSelect: $('camera-select'),
   status: $('status'),
 };
@@ -30,7 +35,7 @@ const state = {
   delegate: null,
   lastVideoTime: -1,
   hands: [], // resultado crudo del último cuadro
-  cursors: new Map(), // label -> { filter, x, y, lastSeen }
+  cursors: new Map(), // label -> { filter, gestures, x, y, pinching, ratio, quat, lastSeen }
   detectMsAvg: 0,
   frames: 0,
   detections: 0,
@@ -39,6 +44,12 @@ const state = {
   fpsDetect: 0,
 };
 window.__sb = state; // para depurar desde la consola
+
+const holo = new HoloScene($('scene'));
+const interaction = new Interaction(holo);
+state.holo = holo;
+state.interaction = interaction;
+let lastFrame = performance.now();
 
 // Área de la cámara que se usa (Etapa 3 la reemplaza con la calibración).
 const area = { x0: 0.15, x1: 0.85, y0: 0.15, y1: 0.85 };
@@ -126,13 +137,17 @@ function updateCursors(hands, now) {
   for (const h of hands) {
     let c = state.cursors.get(h.label);
     if (!c) {
-      c = { filter: new OneEuro2D(SMOOTHING[smoothingLevel]), x: 0, y: 0, lastSeen: now };
+      c = { filter: new OneEuro2D(SMOOTHING[smoothingLevel]), gestures: new HandGestures(), x: 0, y: 0, lastSeen: now };
       state.cursors.set(h.label, c);
     }
     const p = handToScreen(h.landmarks);
     const f = c.filter.filter(p.x, p.y, tSec);
     c.x = f.x;
     c.y = f.y;
+    const g = c.gestures.update(h);
+    c.pinching = g.pinching;
+    c.ratio = g.ratio;
+    c.quat = g.quat;
     c.lastSeen = now;
   }
   // Quitar cursores de manos que ya no se ven.
@@ -150,13 +165,21 @@ function drawOverlay() {
     octx.fillStyle = '#3ff2ff';
     octx.shadowColor = '#3ff2ff';
     octx.shadowBlur = 18;
+    // El anillo se cierra conforme pellizcas; lleno = agarrando.
+    const open = Math.min(1, Math.max(0, ((c.ratio ?? 1) - 0.2) / 0.6));
+    const r = 10 + open * 16;
     octx.lineWidth = 3;
     octx.beginPath();
-    octx.arc(c.x, c.y, 22, 0, Math.PI * 2);
+    octx.arc(c.x, c.y, r, 0, Math.PI * 2);
     octx.stroke();
+    if (c.pinching) {
+      octx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      octx.shadowColor = '#ffffff';
+    }
     octx.beginPath();
-    octx.arc(c.x, c.y, 4, 0, Math.PI * 2);
+    octx.arc(c.x, c.y, c.pinching ? 8 : 4, 0, Math.PI * 2);
     octx.fill();
+    octx.fillStyle = '#3ff2ff';
     octx.shadowBlur = 0;
     octx.font = '12px ui-monospace, Menlo, monospace';
     octx.fillText(label === 'Right' ? 'DER' : label === 'Left' ? 'IZQ' : label, c.x + 28, c.y - 18);
@@ -204,6 +227,10 @@ function updateHud(now) {
   ui.fpsDetect.textContent = state.landmarker ? state.fpsDetect.toFixed(0) : '--';
   ui.msDetect.textContent = state.landmarker ? state.detectMsAvg.toFixed(1) : '--';
   ui.handsCount.textContent = state.hands.length;
+  ui.pinchInfo.textContent =
+    [...state.cursors]
+      .map(([label, c]) => `${label === 'Right' ? 'DER' : 'IZQ'} ${(c.ratio ?? 0).toFixed(2)}${c.pinching ? ' ●' : ''}`)
+      .join(' · ') || '--';
   ui.handsLabels.textContent = state.hands
     .map((h) => (h.label === 'Right' ? 'DER' : h.label === 'Left' ? 'IZQ' : h.label))
     .join(' ');
@@ -228,6 +255,18 @@ function loop() {
     updateCursors([], now); // limpia cursores viejos
   }
 
+  // Interacción con los hologramas (manos vistas en los últimos 120 ms).
+  const inputs = [];
+  for (const [label, c] of state.cursors) {
+    if (c.quat && now - c.lastSeen < 120) inputs.push({ label, x: c.x, y: c.y, pinching: c.pinching, quat: c.quat });
+  }
+  interaction.update(inputs, now);
+
+  const dt = Math.min((now - lastFrame) / 1000, 0.1);
+  lastFrame = now;
+  holo.update(dt, now);
+  holo.render();
+
   drawOverlay();
   drawPreview();
   updateHud(now);
@@ -242,6 +281,12 @@ addEventListener('keydown', (e) => {
   else if (k === 'f') {
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen();
+  } else if (k === 'r') {
+    holo.reset();
+    interaction.reset();
+  } else if (k === 't') {
+    interaction.rotationEnabled = !interaction.rotationEnabled;
+    ui.rotation.textContent = interaction.rotationEnabled ? 'ON' : 'OFF';
   } else if (k === '1' && smoothingLevel > 1) {
     smoothingLevel--;
     applySmoothing();
