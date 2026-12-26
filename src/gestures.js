@@ -23,7 +23,7 @@ export function pinchRatio(world) {
 }
 
 export class PinchDetector {
-  constructor({ close = 0.3, open = 0.45 } = {}) {
+  constructor({ close = 0.3, open = 0.5 } = {}) {
     this.close = close; // por debajo: se cierra el pellizco
     this.open = open; // por encima: se abre (el hueco entre los dos evita parpadeos)
     this.ratio = null;

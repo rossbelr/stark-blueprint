@@ -132,14 +132,46 @@ function handToScreen(lm) {
   return { x: clamp(u) * innerWidth, y: clamp(v) * innerHeight };
 }
 
+const CURSOR_KEEP_MS = 800; // guarda el estado de una mano perdida (para no soltar objetos)
+const LABELS = ['Right', 'Left'];
+
+/**
+ * MediaPipe a veces confunde izquierda/derecha. Asignamos cada mano detectada
+ * a la mano que estaba más cerca en el cuadro anterior (posición de la muñeca).
+ */
+function assignLabels(hands, now) {
+  if (!hands.length || hands.length > 2) return;
+  const options = hands.length === 1 ? [['Right'], ['Left']] : [LABELS, [...LABELS].reverse()];
+  let best = null;
+  let bestCost = Infinity;
+  for (const opt of options) {
+    let cost = 0;
+    hands.forEach((h, i) => {
+      const c = state.cursors.get(opt[i]);
+      const recent = c && c.wrist && now - c.lastSeen < CURSOR_KEEP_MS;
+      cost += recent ? Math.hypot(h.landmarks[0].x - c.wrist.x, h.landmarks[0].y - c.wrist.y) : 0.15;
+      if (h.label !== opt[i]) cost += 0.05; // ligera preferencia por la etiqueta de MediaPipe
+    });
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = opt;
+    }
+  }
+  hands.forEach((h, i) => (h.label = best[i]));
+}
+
 function updateCursors(hands, now) {
   const tSec = now / 1000;
+  assignLabels(hands, now);
   for (const h of hands) {
     let c = state.cursors.get(h.label);
     if (!c) {
       c = { filter: new OneEuro2D(SMOOTHING[smoothingLevel]), gestures: new HandGestures(), x: 0, y: 0, lastSeen: now };
       state.cursors.set(h.label, c);
+    } else if (now - c.lastSeen > 150) {
+      c.filter.reset(); // volvió después de perderse: no suavizar desde la posición vieja
     }
+    c.wrist = { x: h.landmarks[0].x, y: h.landmarks[0].y };
     const p = handToScreen(h.landmarks);
     const f = c.filter.filter(p.x, p.y, tSec);
     c.x = f.x;
@@ -152,14 +184,16 @@ function updateCursors(hands, now) {
   }
   // Quitar cursores de manos que ya no se ven.
   for (const [label, c] of state.cursors) {
-    if (now - c.lastSeen > 250) state.cursors.delete(label);
+    if (now - c.lastSeen > CURSOR_KEEP_MS) state.cursors.delete(label);
   }
 }
 
 // ---------- Dibujo ----------
 function drawOverlay() {
   octx.clearRect(0, 0, innerWidth, innerHeight);
+  const now = performance.now();
   for (const [label, c] of state.cursors) {
+    if (now - c.lastSeen > 150) continue; // mano perdida: no dibujar
     octx.save();
     octx.strokeStyle = '#3ff2ff';
     octx.fillStyle = '#3ff2ff';
@@ -229,6 +263,7 @@ function updateHud(now) {
   ui.handsCount.textContent = state.hands.length;
   ui.pinchInfo.textContent =
     [...state.cursors]
+      .filter(([, c]) => performance.now() - c.lastSeen < 150)
       .map(([label, c]) => `${label === 'Right' ? 'DER' : 'IZQ'} ${(c.ratio ?? 0).toFixed(2)}${c.pinching ? ' ●' : ''}`)
       .join(' · ') || '--';
   ui.handsLabels.textContent = state.hands
@@ -260,10 +295,9 @@ function loop() {
   for (const [label, c] of state.cursors) {
     if (c.quat && now - c.lastSeen < 120) inputs.push({ label, x: c.x, y: c.y, pinching: c.pinching, quat: c.quat });
   }
-  interaction.update(inputs, now);
-
   const dt = Math.min((now - lastFrame) / 1000, 0.1);
   lastFrame = now;
+  interaction.update(inputs, now, dt);
   holo.update(dt, now);
   holo.render();
 
@@ -285,8 +319,8 @@ addEventListener('keydown', (e) => {
     holo.reset();
     interaction.reset();
   } else if (k === 't') {
-    interaction.rotationEnabled = !interaction.rotationEnabled;
-    ui.rotation.textContent = interaction.rotationEnabled ? 'ON' : 'OFF';
+    const mode = interaction.cycleRotationMode();
+    ui.rotation.textContent = { wrist: 'MUÑECA', drag: 'ARRASTRE', off: 'OFF' }[mode];
   } else if (k === '1' && smoothingLevel > 1) {
     smoothingLevel--;
     applySmoothing();

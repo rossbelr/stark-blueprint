@@ -19,7 +19,7 @@ npm run dev      # open http://localhost:5173 in Chrome
 | `F` | Fullscreen |
 | `1` / `2` | Less / more smoothing |
 | `R` | Reset objects |
-| `T` | Toggle wrist rotation |
+| `T` | Rotation mode: wrist → drag (spin like a globe) → off |
 
 **Gestures:** pinch (thumb + index) over an object to grab it · move your hand to move it · twist your wrist to rotate it · pinch with both hands to scale (and twist like a steering wheel).
 

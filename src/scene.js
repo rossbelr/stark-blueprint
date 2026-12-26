@@ -13,6 +13,7 @@ const CYAN = new THREE.Color(0x3ff2ff);
 const HOVER = new THREE.Color(0xb8fbff);
 const GRAB = new THREE.Color(0xffffff);
 const LINE_WIDTH = 3; // px
+const _spinAxis = new THREE.Vector3();
 
 export class HoloScene {
   constructor(canvas) {
@@ -93,6 +94,9 @@ export class HoloScene {
       isHovered: false,
       isGrabbed: false,
       lastTouched: 0,
+      spin: new THREE.Vector3(), // inercia de giro (eje * rad/s)
+      angVel: new THREE.Vector3(),
+      prevQ: new THREE.Quaternion(),
     };
     this.scene.add(group);
     this.objects.push(group);
@@ -137,6 +141,7 @@ export class HoloScene {
       obj.rotation.set(0.4, 0.6 * i, 0);
       obj.scale.setScalar(1);
       obj.userData.lastTouched = 0;
+      obj.userData.spin.set(0, 0, 0);
     });
   }
 
@@ -164,6 +169,15 @@ export class HoloScene {
         m.linewidth = m.userData.baseWidth + u.hover * 1 + u.grab * 1.5;
       }
       u.fill.material.opacity = 0.025 + u.hover * 0.03 + u.grab * 0.05;
+
+      // Inercia: sigue girando después de soltarlo y frena poco a poco.
+      const spinSpeed = u.spin.length();
+      if (!u.isGrabbed && spinSpeed > 0.05) {
+        _spinAxis.copy(u.spin).divideScalar(spinSpeed);
+        obj.rotateOnWorldAxis(_spinAxis, spinSpeed * dt);
+        u.spin.multiplyScalar(Math.exp(-dt * 1.2));
+        u.lastTouched = now;
+      }
 
       // Giro lento si nadie lo ha tocado en 2.5 s.
       if (!u.isGrabbed && now - u.lastTouched > 2500) {
