@@ -7,6 +7,7 @@ import { HandGestures } from './gestures.js';
 import { HoloScene } from './scene.js';
 import { Interaction } from './interaction.js';
 import { DiagRecorder } from './diag.js';
+import { Calibration, loadArea } from './calibration.js';
 
 // ---------- Elementos ----------
 const $ = (id) => document.getElementById(id);
@@ -26,6 +27,7 @@ const ui = {
   smoothing: $('smoothing'),
   pinchInfo: $('pinch-info'),
   rotation: $('rotation'),
+  help: $('help'),
   cameraSelect: $('camera-select'),
   status: $('status'),
 };
@@ -54,8 +56,9 @@ state.holo = holo;
 state.interaction = interaction;
 let lastFrame = performance.now();
 
-// Área de la cámara que se usa (Etapa 3 la reemplaza con la calibración).
-const area = { x0: 0.15, x1: 0.85, y0: 0.15, y1: 0.85 };
+// Área de la cámara que se estira a toda la pantalla (se ajusta con C).
+const area = loadArea();
+const calib = new Calibration(area);
 
 // Niveles de suavizado: 1 = poco (más rápido), 5 = mucho (más estable).
 const SMOOTHING = [
@@ -125,10 +128,14 @@ function applySmoothing() {
   localStorage.setItem('sb.smoothing', smoothingLevel);
 }
 
-/** Punto entre la punta del pulgar (4) y del índice (8), en espejo, mapeado a la pantalla. */
+/** Punto entre la punta del pulgar (4) y del índice (8) en la cámara, en espejo (0..1). */
+function handPoint(lm) {
+  return { nx: 1 - (lm[4].x + lm[8].x) / 2, ny: (lm[4].y + lm[8].y) / 2 };
+}
+
+/** Punto de la cámara -> pixel de pantalla usando el área calibrada. */
 function handToScreen(lm) {
-  const nx = 1 - (lm[4].x + lm[8].x) / 2; // espejo
-  const ny = (lm[4].y + lm[8].y) / 2;
+  const { nx, ny } = handPoint(lm);
   const u = (nx - area.x0) / (area.x1 - area.x0);
   const v = (ny - area.y0) / (area.y1 - area.y0);
   const clamp = (t) => Math.min(1.05, Math.max(-0.05, t));
@@ -187,6 +194,10 @@ function updateCursors(hands, now) {
     }
     c.wrist = { x: h.landmarks[0].x, y: h.landmarks[0].y };
     c.disagree = h.rawLabel !== h.label ? (c.disagree ?? 0) + 1 : 0;
+    if (calib.active) {
+      const hp = handPoint(h.landmarks);
+      calib.addSample(hp.nx, hp.ny);
+    }
     const p = handToScreen(h.landmarks);
     const f = c.filter.filter(p.x, p.y, tSec);
     c.x = f.x;
@@ -311,8 +322,9 @@ function loop() {
   }
 
   // Interacción con los hologramas (manos vistas en los últimos 120 ms).
+  calib.update(now);
   const inputs = [];
-  for (const [label, c] of state.cursors) {
+  if (!calib.active) for (const [label, c] of state.cursors) {
     if (c.quat && now - c.lastSeen < 120) inputs.push({ label, x: c.x, y: c.y, pinching: c.pinching, quat: c.quat });
   }
   const dt = Math.min((now - lastFrame) / 1000, 0.1);
@@ -328,6 +340,7 @@ function loop() {
   holo.render();
 
   drawOverlay();
+  calib.draw(octx, innerWidth, innerHeight, now);
   drawPreview();
   updateHud(now);
 }
@@ -336,7 +349,18 @@ function loop() {
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'SELECT') return;
   const k = e.key.toLowerCase();
-  if (k === 'v') ui.preview.classList.toggle('hidden');
+  if (e.key === '?' || e.key === '/') ui.help.classList.toggle('hidden');
+  else if (k === 'escape') {
+    calib.cancel();
+    ui.help.classList.add('hidden');
+  } else if (k === 'c') {
+    if (e.shiftKey) calib.resetToDefault(performance.now());
+    else if (calib.active) calib.cancel();
+    else {
+      interaction.reset();
+      calib.start(performance.now());
+    }
+  } else if (k === 'v') ui.preview.classList.toggle('hidden');
   else if (k === 'h') ui.hud.classList.toggle('hidden');
   else if (k === 'f') {
     if (document.fullscreenElement) document.exitFullscreen();

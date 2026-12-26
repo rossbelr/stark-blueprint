@@ -110,6 +110,40 @@ body {
   height: 100%;
 }
 
+#help {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  padding: 20px 28px;
+  border: 1px solid var(--cyan-dim);
+  background: rgba(0, 16, 24, 0.92);
+  font-size: 15px;
+  line-height: 1.6;
+  text-shadow: 0 0 6px var(--cyan-dim);
+}
+
+#help .title {
+  font-weight: 700;
+  letter-spacing: 3px;
+}
+
+#help h3 {
+  margin: 14px 0 4px;
+  font-size: 13px;
+  opacity: 0.6;
+  letter-spacing: 2px;
+}
+
+#help td {
+  padding: 1px 18px 1px 0;
+}
+
+#help td:first-child {
+  font-weight: 700;
+}
+
 .hidden {
   display: none !important;
 }

@@ -47,19 +47,19 @@ Proyector (pantalla extendida) ◄── Three.js (escena holograma) ◄── L
 **Prueba:** ves tu cámara, los puntos siguen tus dedos, el cursor no tiembla con la mano quieta, detección ≥ 25 FPS, puedes cambiar al iPhone.
 
 ### Etapa 2 — "Agarro hologramas"
-- [ ] Escena Three.js: icosaedro, cubo, toroide en wireframe cian grueso + bloom
-- [ ] Giro lento cuando nadie los toca; se iluminan al pasar el cursor
-- [ ] Pellizco (3D, normalizado por tamaño de mano, con histéresis)
-- [ ] Pellizco = agarrar el objeto más cercano; mover la mano = moverlo
-- [ ] Girar la muñeca = girar el objeto (zona muerta + suavizado; `T` lo apaga)
-- [ ] Dos manos = agrandar/achicar (+ girar como volante), con límites
-- [ ] `R` reiniciar objetos
+- [x] Escena Three.js: icosaedro, cubo, toroide en wireframe cian grueso + bloom
+- [x] Giro lento cuando nadie los toca; se iluminan al pasar el cursor
+- [x] Pellizco (3D, normalizado por tamaño de mano, con histéresis)
+- [x] Pellizco = agarrar el objeto más cercano; mover la mano = moverlo
+- [x] Girar la muñeca = girar el objeto (zona muerta + suavizado; `T` lo apaga)
+- [x] Dos manos = agrandar/achicar (+ girar como volante), con límites
+- [x] `R` reiniciar objetos
 
 **Prueba:** 20 de 20 pellizcos funcionan, no se suelta solo, giras 90° sin saltos, escalas suave con dos manos.
 
 ### Etapa 3 — "En la pared"
-- [ ] Calibración con `C` (3-2-1, mover la mano 4 s por tu área cómoda; se guarda)
-- [ ] Ayuda en pantalla con `?`
+- [x] Calibración con `C` (3-2-1, mover la mano 4 s por tu área cómoda; se guarda)
+- [x] Ayuda en pantalla con `?`
 - [ ] Prueba con el proyector (checklist abajo)
 - [ ] Video corto + README básico
 

@@ -14,6 +14,8 @@ npm run dev      # open http://localhost:5173 in Chrome
 
 | Key | Action |
 |---|---|
+| `?` | Help overlay |
+| `C` | Calibrate your comfortable movement area (`Shift+C` resets) |
 | `V` | Show / hide camera preview |
 | `H` | Show / hide HUD |
 | `F` | Fullscreen |
