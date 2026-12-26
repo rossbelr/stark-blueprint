@@ -44,6 +44,7 @@ const state = {
   fpsDetect: 0,
 };
 window.__sb = state; // para depurar desde la consola
+state.debug = {};
 
 const holo = new HoloScene($('scene'));
 const interaction = new Interaction(holo);
@@ -133,33 +134,44 @@ function handToScreen(lm) {
 }
 
 const CURSOR_KEEP_MS = 800; // guarda el estado de una mano perdida (para no soltar objetos)
-const LABELS = ['Right', 'Left'];
+const CONTINUITY_MS = 100; // "la misma mano" = vista en el cuadro anterior
+const MAX_JUMP = 0.08; // movimiento máximo de la muñeca entre cuadros (normalizado)
+const DISAGREE_FRAMES = 8; // si MediaPipe insiste tantos cuadros, le hacemos caso
 
 /**
- * MediaPipe a veces confunde izquierda/derecha. Asignamos cada mano detectada
- * a la mano que estaba más cerca en el cuadro anterior (posición de la muñeca).
+ * Por defecto usamos la etiqueta de MediaPipe (izquierda/derecha).
+ * Solo la corregimos si la MISMA mano se viene siguiendo sin cortes y
+ * MediaPipe la cambia por un momento (parpadeo de etiqueta).
  */
 function assignLabels(hands, now) {
-  if (!hands.length || hands.length > 2) return;
-  const options = hands.length === 1 ? [['Right'], ['Left']] : [LABELS, [...LABELS].reverse()];
-  let best = null;
-  let bestCost = Infinity;
-  for (const opt of options) {
-    let cost = 0;
-    hands.forEach((h, i) => {
-      const c = state.cursors.get(opt[i]);
-      const recent = c && c.wrist && now - c.lastSeen < CURSOR_KEEP_MS;
-      cost += recent ? Math.hypot(h.landmarks[0].x - c.wrist.x, h.landmarks[0].y - c.wrist.y) : 0.15;
-      if (h.label !== opt[i]) cost += 0.05; // ligera preferencia por la etiqueta de MediaPipe
-    });
-    if (cost < bestCost) {
-      bestCost = cost;
-      best = opt;
+  const tracked = (label) => {
+    const c = state.cursors.get(label);
+    return c && c.wrist && now - c.lastSeen < CONTINUITY_MS ? c : null;
+  };
+  const dist = (h, c) => Math.hypot(h.landmarks[0].x - c.wrist.x, h.landmarks[0].y - c.wrist.y);
+  for (const h of hands) h.rawLabel = h.label;
+
+  if (hands.length === 1) {
+    const h = hands[0];
+    const other = h.label === 'Right' ? 'Left' : 'Right';
+    const co = tracked(other);
+    if (co && !tracked(h.label) && dist(h, co) < MAX_JUMP && (co.disagree ?? 0) < DISAGREE_FRAMES) {
+      h.label = other;
+    }
+  } else if (hands.length === 2) {
+    const [a, b] = hands;
+    const ca = tracked(a.label);
+    const cb = tracked(b.label);
+    if (ca && cb) {
+      const keep = dist(a, ca) + dist(b, cb);
+      const swap = dist(a, cb) + dist(b, ca);
+      const insist = Math.max(ca.disagree ?? 0, cb.disagree ?? 0) >= DISAGREE_FRAMES;
+      if (swap + 0.05 < keep && !insist) [a.label, b.label] = [b.label, a.label];
     }
   }
-  hands.forEach((h, i) => (h.label = best[i]));
 }
 
+state.debug.updateCursors = (...a) => updateCursors(...a);
 function updateCursors(hands, now) {
   const tSec = now / 1000;
   assignLabels(hands, now);
@@ -172,6 +184,7 @@ function updateCursors(hands, now) {
       c.filter.reset(); // volvió después de perderse: no suavizar desde la posición vieja
     }
     c.wrist = { x: h.landmarks[0].x, y: h.landmarks[0].y };
+    c.disagree = h.rawLabel !== h.label ? (c.disagree ?? 0) + 1 : 0;
     const p = handToScreen(h.landmarks);
     const f = c.filter.filter(p.x, p.y, tSec);
     c.x = f.x;
