@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>stark-blueprint</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <!-- Capa 2D: cursores de las manos -->
+    <canvas id="overlay"></canvas>
+
+    <!-- HUD -->
+    <div id="hud">
+      <div class="title">STARK // BLUEPRINT</div>
+      <div class="row"><span>Render</span><b id="fps-render">--</b> FPS</div>
+      <div class="row"><span>Detección</span><b id="fps-detect">--</b> FPS · <b id="ms-detect">--</b> ms</div>
+      <div class="row"><span>Manos</span><b id="hands-count">0</b> <span id="hands-labels"></span></div>
+      <div class="row"><span>Suavizado</span><b id="smoothing">--</b> <small>(1 / 2)</small></div>
+      <div class="row">
+        <span>Cámara</span>
+        <select id="camera-select"><option>Cargando…</option></select>
+      </div>
+      <div id="status">Iniciando…</div>
+      <div class="keys">V cámara · H ocultar · F pantalla completa</div>
+    </div>
+
+    <!-- Vista previa de la cámara (en espejo) -->
+    <div id="preview">
+      <video id="video" playsinline muted></video>
+      <canvas id="preview-canvas"></canvas>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

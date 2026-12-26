@@ -1,0 +1,271 @@
+// Etapa 1: cámara + detección de manos + cursores suavizados + FPS.
+
+import { listCameras, savedCameraId, startCamera } from './camera.js';
+import { createHandTracker, parseResult, HAND_CONNECTIONS } from './hands.js';
+import { OneEuro2D } from './filters.js';
+
+// ---------- Elementos ----------
+const $ = (id) => document.getElementById(id);
+const video = $('video');
+const overlay = $('overlay');
+const octx = overlay.getContext('2d');
+const previewCanvas = $('preview-canvas');
+const pctx = previewCanvas.getContext('2d');
+const ui = {
+  hud: $('hud'),
+  preview: $('preview'),
+  fpsRender: $('fps-render'),
+  fpsDetect: $('fps-detect'),
+  msDetect: $('ms-detect'),
+  handsCount: $('hands-count'),
+  handsLabels: $('hands-labels'),
+  smoothing: $('smoothing'),
+  cameraSelect: $('camera-select'),
+  status: $('status'),
+};
+
+// ---------- Estado ----------
+const state = {
+  landmarker: null,
+  delegate: null,
+  lastVideoTime: -1,
+  hands: [], // resultado crudo del último cuadro
+  cursors: new Map(), // label -> { filter, x, y, lastSeen }
+  detectMsAvg: 0,
+  frames: 0,
+  detections: 0,
+  fpsTimer: performance.now(),
+  fpsRender: 0,
+  fpsDetect: 0,
+};
+window.__sb = state; // para depurar desde la consola
+
+// Área de la cámara que se usa (Etapa 3 la reemplaza con la calibración).
+const area = { x0: 0.15, x1: 0.85, y0: 0.15, y1: 0.85 };
+
+// Niveles de suavizado: 1 = poco (más rápido), 5 = mucho (más estable).
+const SMOOTHING = [
+  null,
+  { minCutoff: 3.0, beta: 0.02 },
+  { minCutoff: 1.8, beta: 0.015 },
+  { minCutoff: 1.0, beta: 0.01 },
+  { minCutoff: 0.6, beta: 0.008 },
+  { minCutoff: 0.3, beta: 0.006 },
+];
+let smoothingLevel = Number(localStorage.getItem('sb.smoothing')) || 3;
+
+function setStatus(text, isError = false) {
+  ui.status.textContent = text;
+  ui.status.classList.toggle('error', isError);
+}
+
+// ---------- Tamaño ----------
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio, 2);
+  overlay.width = Math.round(innerWidth * dpr);
+  overlay.height = Math.round(innerHeight * dpr);
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- Cámaras ----------
+async function refreshCameraList() {
+  const cams = await listCameras();
+  const current = savedCameraId();
+  ui.cameraSelect.innerHTML = '';
+  cams.forEach((c, i) => {
+    const opt = document.createElement('option');
+    opt.value = c.deviceId;
+    opt.textContent = c.label || `Cámara ${i + 1}`;
+    if (c.deviceId === current) opt.selected = true;
+    ui.cameraSelect.appendChild(opt);
+  });
+}
+
+async function useCamera(deviceId) {
+  setStatus('Abriendo cámara…');
+  try {
+    const info = await startCamera(video, deviceId);
+    state.lastVideoTime = -1;
+    await refreshCameraList();
+    setStatus(`${info.label} · ${info.width}×${info.height}${state.landmarker ? ` · ${state.delegate}` : ''}`);
+  } catch (err) {
+    console.error(err);
+    const msg =
+      err.name === 'NotAllowedError'
+        ? 'Permiso de cámara denegado. Actívalo en Chrome (candado junto a la URL).'
+        : `Error de cámara: ${err.message}`;
+    setStatus(msg, true);
+  }
+}
+
+ui.cameraSelect.addEventListener('change', () => useCamera(ui.cameraSelect.value));
+navigator.mediaDevices.addEventListener('devicechange', refreshCameraList);
+
+// ---------- Cursores ----------
+function applySmoothing() {
+  const opts = SMOOTHING[smoothingLevel];
+  for (const c of state.cursors.values()) c.filter.set(opts);
+  ui.smoothing.textContent = `${smoothingLevel}/5`;
+  localStorage.setItem('sb.smoothing', smoothingLevel);
+}
+
+/** Punto entre la punta del pulgar (4) y del índice (8), en espejo, mapeado a la pantalla. */
+function handToScreen(lm) {
+  const nx = 1 - (lm[4].x + lm[8].x) / 2; // espejo
+  const ny = (lm[4].y + lm[8].y) / 2;
+  const u = (nx - area.x0) / (area.x1 - area.x0);
+  const v = (ny - area.y0) / (area.y1 - area.y0);
+  const clamp = (t) => Math.min(1.05, Math.max(-0.05, t));
+  return { x: clamp(u) * innerWidth, y: clamp(v) * innerHeight };
+}
+
+function updateCursors(hands, now) {
+  const tSec = now / 1000;
+  for (const h of hands) {
+    let c = state.cursors.get(h.label);
+    if (!c) {
+      c = { filter: new OneEuro2D(SMOOTHING[smoothingLevel]), x: 0, y: 0, lastSeen: now };
+      state.cursors.set(h.label, c);
+    }
+    const p = handToScreen(h.landmarks);
+    const f = c.filter.filter(p.x, p.y, tSec);
+    c.x = f.x;
+    c.y = f.y;
+    c.lastSeen = now;
+  }
+  // Quitar cursores de manos que ya no se ven.
+  for (const [label, c] of state.cursors) {
+    if (now - c.lastSeen > 250) state.cursors.delete(label);
+  }
+}
+
+// ---------- Dibujo ----------
+function drawOverlay() {
+  octx.clearRect(0, 0, innerWidth, innerHeight);
+  for (const [label, c] of state.cursors) {
+    octx.save();
+    octx.strokeStyle = '#3ff2ff';
+    octx.fillStyle = '#3ff2ff';
+    octx.shadowColor = '#3ff2ff';
+    octx.shadowBlur = 18;
+    octx.lineWidth = 3;
+    octx.beginPath();
+    octx.arc(c.x, c.y, 22, 0, Math.PI * 2);
+    octx.stroke();
+    octx.beginPath();
+    octx.arc(c.x, c.y, 4, 0, Math.PI * 2);
+    octx.fill();
+    octx.shadowBlur = 0;
+    octx.font = '12px ui-monospace, Menlo, monospace';
+    octx.fillText(label === 'Right' ? 'DER' : label === 'Left' ? 'IZQ' : label, c.x + 28, c.y - 18);
+    octx.restore();
+  }
+}
+
+function drawPreview() {
+  if (ui.preview.classList.contains('hidden') || !video.videoWidth) return;
+  if (previewCanvas.width !== video.videoWidth) {
+    previewCanvas.width = video.videoWidth;
+    previewCanvas.height = video.videoHeight;
+  }
+  const w = previewCanvas.width;
+  const h = previewCanvas.height;
+  pctx.clearRect(0, 0, w, h);
+  pctx.lineWidth = 3;
+  for (const hand of state.hands) {
+    const lm = hand.landmarks;
+    pctx.strokeStyle = hand.label === 'Right' ? '#3ff2ff' : '#ffb63f';
+    pctx.beginPath();
+    for (const { start, end } of HAND_CONNECTIONS) {
+      pctx.moveTo(lm[start].x * w, lm[start].y * h);
+      pctx.lineTo(lm[end].x * w, lm[end].y * h);
+    }
+    pctx.stroke();
+    pctx.fillStyle = '#ffffff';
+    for (const p of lm) {
+      pctx.beginPath();
+      pctx.arc(p.x * w, p.y * h, 4, 0, Math.PI * 2);
+      pctx.fill();
+    }
+  }
+}
+
+function updateHud(now) {
+  const elapsed = now - state.fpsTimer;
+  if (elapsed < 500) return;
+  state.fpsRender = (state.frames * 1000) / elapsed;
+  state.fpsDetect = (state.detections * 1000) / elapsed;
+  state.frames = 0;
+  state.detections = 0;
+  state.fpsTimer = now;
+  ui.fpsRender.textContent = state.fpsRender.toFixed(0);
+  ui.fpsDetect.textContent = state.landmarker ? state.fpsDetect.toFixed(0) : '--';
+  ui.msDetect.textContent = state.landmarker ? state.detectMsAvg.toFixed(1) : '--';
+  ui.handsCount.textContent = state.hands.length;
+  ui.handsLabels.textContent = state.hands
+    .map((h) => (h.label === 'Right' ? 'DER' : h.label === 'Left' ? 'IZQ' : h.label))
+    .join(' ');
+}
+
+// ---------- Loop principal ----------
+function loop() {
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  state.frames++;
+
+  if (state.landmarker && video.readyState >= 2 && video.currentTime !== state.lastVideoTime) {
+    state.lastVideoTime = video.currentTime;
+    const t0 = performance.now();
+    const result = state.landmarker.detectForVideo(video, t0);
+    const ms = performance.now() - t0;
+    state.detectMsAvg = state.detectMsAvg ? state.detectMsAvg * 0.9 + ms * 0.1 : ms;
+    state.detections++;
+    state.hands = parseResult(result);
+    updateCursors(state.hands, now);
+  } else if (state.cursors.size) {
+    updateCursors([], now); // limpia cursores viejos
+  }
+
+  drawOverlay();
+  drawPreview();
+  updateHud(now);
+}
+
+// ---------- Teclado ----------
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'SELECT') return;
+  const k = e.key.toLowerCase();
+  if (k === 'v') ui.preview.classList.toggle('hidden');
+  else if (k === 'h') ui.hud.classList.toggle('hidden');
+  else if (k === 'f') {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+  } else if (k === '1' && smoothingLevel > 1) {
+    smoothingLevel--;
+    applySmoothing();
+  } else if (k === '2' && smoothingLevel < 5) {
+    smoothingLevel++;
+    applySmoothing();
+  }
+});
+
+// ---------- Arranque ----------
+async function init() {
+  applySmoothing();
+  requestAnimationFrame(loop);
+  await useCamera(savedCameraId());
+  setStatus(`${ui.status.textContent} · cargando modelo de manos…`);
+  try {
+    const { landmarker, delegate } = await createHandTracker();
+    state.landmarker = landmarker;
+    state.delegate = delegate;
+    setStatus(`${ui.cameraSelect.selectedOptions[0]?.textContent ?? 'Cámara'} · manos listas (${delegate})`);
+  } catch (err) {
+    console.error(err);
+    setStatus(`No se pudo cargar el modelo de manos: ${err.message}`, true);
+  }
+}
+
+init();
