@@ -6,6 +6,7 @@ import { OneEuro2D } from './filters.js';
 import { HandGestures } from './gestures.js';
 import { HoloScene } from './scene.js';
 import { Interaction } from './interaction.js';
+import { DiagRecorder } from './diag.js';
 
 // ---------- Elementos ----------
 const $ = (id) => document.getElementById(id);
@@ -48,6 +49,7 @@ state.debug = {};
 
 const holo = new HoloScene($('scene'));
 const interaction = new Interaction(holo);
+const diag = new DiagRecorder();
 state.holo = holo;
 state.interaction = interaction;
 let lastFrame = performance.now();
@@ -189,7 +191,8 @@ function updateCursors(hands, now) {
     const f = c.filter.filter(p.x, p.y, tSec);
     c.x = f.x;
     c.y = f.y;
-    const g = c.gestures.update(h);
+    const g = c.gestures.update(h, video.videoWidth / video.videoHeight || 16 / 9);
+    h.gesture = g;
     c.pinching = g.pinching;
     c.ratio = g.ratio;
     c.quat = g.quat;
@@ -273,6 +276,7 @@ function updateHud(now) {
   ui.fpsRender.textContent = state.fpsRender.toFixed(0);
   ui.fpsDetect.textContent = state.landmarker ? state.fpsDetect.toFixed(0) : '--';
   ui.msDetect.textContent = state.landmarker ? state.detectMsAvg.toFixed(1) : '--';
+  if (diag.active) setStatus(`● GRABANDO diagnóstico ${diag.elapsed().toFixed(0)} s (D para terminar)`, true);
   ui.handsCount.textContent = state.hands.length;
   ui.pinchInfo.textContent =
     [...state.cursors]
@@ -290,11 +294,14 @@ function loop() {
   const now = performance.now();
   state.frames++;
 
+  let detectedThisFrame = false;
   if (state.landmarker && video.readyState >= 2 && video.currentTime !== state.lastVideoTime) {
+    detectedThisFrame = true;
     state.lastVideoTime = video.currentTime;
     const t0 = performance.now();
     const result = state.landmarker.detectForVideo(video, t0);
     const ms = performance.now() - t0;
+    state.lastDetectMs = ms;
     state.detectMsAvg = state.detectMsAvg ? state.detectMsAvg * 0.9 + ms * 0.1 : ms;
     state.detections++;
     state.hands = parseResult(result);
@@ -311,6 +318,12 @@ function loop() {
   const dt = Math.min((now - lastFrame) / 1000, 0.1);
   lastFrame = now;
   interaction.update(inputs, now, dt);
+
+  if (diag.active && detectedThisFrame) {
+    const held = {};
+    for (const [label, h] of interaction.hands) if (h.obj) held[label] = h.obj.name;
+    diag.add({ now, detectMs: state.lastDetectMs, hands: state.hands, held });
+  }
   holo.update(dt, now);
   holo.render();
 
@@ -328,6 +341,19 @@ addEventListener('keydown', (e) => {
   else if (k === 'f') {
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen();
+  } else if (k === 'd') {
+    if (diag.active) {
+      const data = diag.stop();
+      setStatus(`Diagnóstico guardado: ${data.frames.length} cuadros (revisa Descargas)`);
+    } else {
+      diag.start({
+        camera: ui.cameraSelect.selectedOptions[0]?.textContent,
+        video: `${video.videoWidth}x${video.videoHeight}`,
+        screen: `${innerWidth}x${innerHeight}`,
+        delegate: state.delegate,
+        rotationMode: interaction.rotationMode,
+      });
+    }
   } else if (k === 'r') {
     holo.reset();
     interaction.reset();

@@ -31,6 +31,15 @@ export async function createHandTracker() {
   }
 }
 
+const KEY_POINTS = [0, 5, 9, 17, 4, 8];
+
+/** true si dos manos detectadas están encimadas (es la misma mano). */
+function handsOverlap(a, b) {
+  let sum = 0;
+  for (const i of KEY_POINTS) sum += Math.hypot(a[i].x - b[i].x, a[i].y - b[i].y);
+  return sum / KEY_POINTS.length < 0.05;
+}
+
 /**
  * Convierte el resultado de MediaPipe a una lista simple de manos.
  * label = mano real de la persona ('Left' / 'Right').
@@ -46,6 +55,12 @@ export function parseResult(result) {
       world: result.worldLandmarks[i], // metros, centrados en la mano
     });
   }
+  // A veces MediaPipe detecta LA MISMA mano dos veces (una como izquierda y otra
+  // como derecha, encimadas). Si están casi en el mismo lugar, quedarse con una.
+  if (hands.length === 2 && handsOverlap(hands[0].landmarks, hands[1].landmarks)) {
+    hands.splice(hands[0].score >= hands[1].score ? 1 : 0, 1);
+  }
+
   // Si las dos salen con la misma etiqueta, las distinguimos por posición.
   if (hands.length === 2 && hands[0].label === hands[1].label) {
     const [a, b] = hands;

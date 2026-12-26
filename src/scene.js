@@ -11,7 +11,6 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 
 const CYAN = new THREE.Color(0x3ff2ff);
 const HOVER = new THREE.Color(0xb8fbff);
-const GRAB = new THREE.Color(0xffffff);
 const LINE_WIDTH = 3; // px
 const _spinAxis = new THREE.Vector3();
 
@@ -165,10 +164,11 @@ export class HoloScene {
       u.grab += ((u.isGrabbed ? 1 : 0) - u.grab) * k;
 
       for (const m of u.mats) {
-        m.color.copy(CYAN).lerp(HOVER, u.hover).lerp(GRAB, u.grab * 0.7);
-        m.linewidth = m.userData.baseWidth + u.hover * 1 + u.grab * 1.5;
+        // Agarrado = un poco más claro y grueso, pero sin volverse una mancha blanca.
+        m.color.copy(CYAN).lerp(HOVER, Math.max(u.hover * 0.6, u.grab));
+        m.linewidth = m.userData.baseWidth + Math.max(u.hover * 0.5, u.grab);
       }
-      u.fill.material.opacity = 0.025 + u.hover * 0.03 + u.grab * 0.05;
+      u.fill.material.opacity = 0.02 + u.hover * 0.015 + u.grab * 0.02;
 
       // Inercia: sigue girando después de soltarlo y frena poco a poco.
       const spinSpeed = u.spin.length();

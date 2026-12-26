@@ -22,6 +22,17 @@ export function pinchRatio(world) {
   return hand > 1e-6 ? dist3(world[THUMB_TIP], world[INDEX_TIP]) / hand : 1;
 }
 
+/**
+ * Lo mismo pero con los puntos 2D de la imagen (corrigiendo el aspecto del video).
+ * Sirve cuando el modelo estima mal la profundidad (pasaba con la mano izquierda:
+ * los dedos se tocaban en la imagen pero en 3D salía ~0.9).
+ */
+export function pinchRatio2D(lm, aspect = 16 / 9) {
+  const d = (a, b) => Math.hypot((a.x - b.x) * aspect, a.y - b.y);
+  const hand = d(lm[WRIST], lm[MIDDLE_MCP]);
+  return hand > 1e-6 ? d(lm[THUMB_TIP], lm[INDEX_TIP]) / hand : 1;
+}
+
 export class PinchDetector {
   constructor({ close = 0.3, open = 0.5 } = {}) {
     this.close = close; // por debajo: se cierra el pellizco
@@ -77,8 +88,11 @@ export class HandGestures {
     this._hasQuat = false;
   }
 
-  update(hand) {
-    const pinching = this.pinch.update(pinchRatio(hand.world));
+  update(hand, aspect) {
+    const r3 = pinchRatio(hand.world);
+    const r2 = pinchRatio2D(hand.landmarks, aspect);
+    // Se toma el menor: si cualquiera de las dos vistas ve los dedos juntos, es pellizco.
+    const pinching = this.pinch.update(Math.min(r3, r2));
     palmQuaternion(hand.world, this._raw);
     if (!this._hasQuat) {
       this.quat.copy(this._raw);
@@ -86,6 +100,6 @@ export class HandGestures {
     } else {
       this.quat.slerp(this._raw, 0.35); // suaviza el giro
     }
-    return { pinching, ratio: this.pinch.ratio, quat: this.quat };
+    return { pinching, ratio: this.pinch.ratio, r3, r2, quat: this.quat };
   }
 }
