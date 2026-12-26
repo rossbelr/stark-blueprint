@@ -36,13 +36,13 @@ Proyector (pantalla extendida) ◄── Three.js (escena holograma) ◄── L
 ## MVP — 3 etapas
 
 ### Etapa 1 — "Veo mis manos"
-- [ ] Proyecto Vite + dependencias + script que prepara modelo y wasm
-- [ ] Página negra + FPS
-- [ ] Selector de cámara (Mac / iPhone), recuerda la elegida
-- [ ] Vista previa de la cámara con los 21 puntos por mano
-- [ ] Cursor por mano (espejo) con suavizado One Euro
-- [ ] FPS de detección + ms por cuadro
-- [ ] Atajos: `V` vista cámara, `H` HUD, `F` pantalla completa
+- [x] Proyecto Vite + dependencias + script que prepara modelo y wasm
+- [x] Página negra + FPS
+- [x] Selector de cámara (Mac / iPhone), recuerda la elegida
+- [x] Vista previa de la cámara con los 21 puntos por mano
+- [x] Cursor por mano (espejo) con suavizado One Euro
+- [x] FPS de detección + ms por cuadro
+- [x] Atajos: `V` vista cámara, `H` HUD, `F` pantalla completa
 
 **Prueba:** ves tu cámara, los puntos siguen tus dedos, el cursor no tiembla con la mano quieta, detección ≥ 25 FPS, puedes cambiar al iPhone.
 
